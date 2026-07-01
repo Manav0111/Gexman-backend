@@ -1,0 +1,257 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  CLUSTER_MANAGER
+  APPROVER
+}
+
+enum BillStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  REDIRECTED
+}
+
+enum DocumentType {
+  IMAGE
+  PDF
+}
+
+enum BillActionType {
+  SUBMITTED
+  VIEWED
+  APPROVED
+  REJECTED
+  REDIRECTED
+}
+
+enum NotificationType {
+  NEW_BILL
+  APPROVED
+  REJECTED
+  REDIRECTED
+}
+
+enum Company {
+  GSG
+  GSP
+  GSC
+}
+
+enum Urgency {
+  NORMAL
+  URGENT
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+}
+
+enum LocationType {
+  GSG
+  EXTERNAL
+}
+
+// ─── Models ─────────────────────────────────────────────────────────────────
+
+model Organisation {
+  id        String   @id @default(uuid())
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users                  User[]
+  kitchens               Kitchen[]
+  expenseCategoryGroups  ExpenseCategoryGroup[]
+  expenseTypes           ExpenseType[]
+  approvalMatrix         ApprovalMatrix[]
+  bills                  Bill[]
+  notifications          Notification[]
+
+  @@map("organisations")
+}
+
+model User {
+  id             String   @id @default(uuid())
+  organisationId String
+  name           String
+  phone          String   @unique
+  pin            String
+  email          String?
+  role           Role
+  fcmToken       String?
+  isActive       Boolean  @default(true)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organisation          Organisation            @relation(fields: [organisationId], references: [id])
+  createdBy             User?                   @relation("CreatedByUser", fields: [createdById], references: [id])
+  createdUsers          User[]                  @relation("CreatedByUser")
+  assignedKitchens      ClusterManagerKitchen[]
+  submittedBills        Bill[]                  @relation("SubmittedBills")
+  assignedBills         Bill[]                  @relation("AssignedBills")
+  approvedBills         Bill[]                  @relation("ApprovedBills")
+  approvalMatrixEntries ApprovalMatrix[]
+  billActionsPerformed  BillAction[]            @relation("PerformedByUser")
+  billActionsReceived   BillAction[]            @relation("RedirectedToUser")
+  notifications         Notification[]
+
+  @@map("users")
+}
+
+model Kitchen {
+  id             String       @id @default(uuid())
+  organisationId String
+  name           String
+  city           String
+  state          String
+  locationType   LocationType
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organisation    Organisation            @relation(fields: [organisationId], references: [id])
+  clusterManagers ClusterManagerKitchen[]
+  bills           Bill[]
+
+  @@map("kitchens")
+}
+
+model ClusterManagerKitchen {
+  id               String @id @default(uuid())
+  clusterManagerId String
+  kitchenId        String
+
+  clusterManager User    @relation(fields: [clusterManagerId], references: [id])
+  kitchen        Kitchen @relation(fields: [kitchenId], references: [id])
+
+  @@unique([clusterManagerId, kitchenId])
+  @@map("cluster_manager_kitchens")
+}
+
+model ExpenseCategoryGroup {
+  id             String   @id @default(uuid())
+  organisationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organisation Organisation  @relation(fields: [organisationId], references: [id])
+  expenseTypes ExpenseType[]
+  bills        Bill[]
+
+  @@map("expense_category_groups")
+}
+
+model ExpenseType {
+  id             String   @id @default(uuid())
+  organisationId String
+  groupId        String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organisation Organisation        @relation(fields: [organisationId], references: [id])
+  group        ExpenseCategoryGroup @relation(fields: [groupId], references: [id])
+  bills        Bill[]
+
+  @@map("expense_types")
+}
+
+model ApprovalMatrix {
+  id             String  @id @default(uuid())
+  organisationId String
+  urgency        Urgency
+  approverId     String
+
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  approver     User         @relation(fields: [approverId], references: [id])
+
+  @@unique([urgency, approverId])
+  @@map("approval_matrix")
+}
+
+model Bill {
+  id                 String        @id @default(uuid())
+  organisationId     String
+  clusterManagerId   String
+  kitchenId          String
+  categoryGroupId    String
+  expenseTypeId      String
+  company            Company
+  invoiceDate        DateTime
+  invoiceNumber      String?
+  month              String
+  vendorName         String
+  taxableValue       Decimal       @db.Decimal(10, 2)
+  gstAmount          Decimal       @db.Decimal(10, 2)
+  adjustmentAmount   Decimal?      @db.Decimal(10, 2)
+  adjustmentReason   String?
+  total              Decimal       @db.Decimal(10, 2)
+  urgency            Urgency       @default(NORMAL)
+  paymentStatus      PaymentStatus @default(PENDING)
+  remarks            String?
+  documentUrl        String
+  documentType       DocumentType
+  status             BillStatus    @default(PENDING)
+  assignedApproverId String?
+  approvedById       String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  organisation   Organisation         @relation(fields: [organisationId], references: [id])
+  clusterManager User                 @relation("SubmittedBills", fields: [clusterManagerId], references: [id])
+  kitchen        Kitchen              @relation(fields: [kitchenId], references: [id])
+  categoryGroup  ExpenseCategoryGroup @relation(fields: [categoryGroupId], references: [id])
+  expenseType    ExpenseType          @relation(fields: [expenseTypeId], references: [id])
+  assignedApprover User?             @relation("AssignedBills", fields: [assignedApproverId], references: [id])
+  approvedBy     User?                @relation("ApprovedBills", fields: [approvedById], references: [id])
+  actions        BillAction[]
+  notifications  Notification[]
+
+  @@map("bills")
+}
+
+model BillAction {
+  id             String         @id @default(uuid())
+  billId         String
+  action         BillActionType
+  performedById  String
+  reason         String?
+  redirectedToId String?
+  createdAt      DateTime       @default(now())
+
+  bill         Bill  @relation(fields: [billId], references: [id])
+  performedBy  User  @relation("PerformedByUser", fields: [performedById], references: [id])
+  redirectedTo User? @relation("RedirectedToUser", fields: [redirectedToId], references: [id])
+
+  @@map("bill_actions")
+}
+
+model Notification {
+  id             String           @id @default(uuid())
+  organisationId String
+  userId         String
+  billId         String
+  type           NotificationType
+  isRead         Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+  bill         Bill         @relation(fields: [billId], references: [id])
+
+  @@map("notifications")
+}
