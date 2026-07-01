@@ -42,7 +42,7 @@ async function startServer() {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  await new Promise<void>((resolve) => httpServer.listen({ port: PORT }, resolve));
+  await new Promise<void>((resolve) => httpServer.listen({ port: PORT, host: '0.0.0.0' }, resolve));
   console.log(`Server ready at http://localhost:${PORT}/graphql`);
   console.log(`Health check: http://localhost:${PORT}/health`);
 }
